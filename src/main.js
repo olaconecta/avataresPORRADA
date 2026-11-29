@@ -209,7 +209,7 @@ class Arena extends Phaser.Scene {
   special(attacker, defender) {
     const def = attacker.def.special;
     if (!def || this.over || this.time.now < attacker.nextSpecial) return;
-    attacker.nextSpecial = this.time.now + 2600;
+    attacker.nextSpecial = this.time.now + (def.cooldown || 2600);
     const dx = Math.abs(defender.sprite.x - attacker.sprite.x);
     const dy = Math.abs(defender.sprite.y - attacker.sprite.y);
     if (dx > 520 || dy > 180) { playBlip(180, 0.05, 'sine'); return; }

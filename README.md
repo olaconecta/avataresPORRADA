@@ -9,8 +9,20 @@ Protótipo jogável de um fighter 2D com avatares do manvantara. Nasceu das nota
 - **Modo arcade de 3 fases**: cada vitória leva ao próximo adversário do roster; derrota permite recomendar.
 - Arena heptagonal (nota `02-conceito`) com os avatares do roster: **Moisés**, **Krishna** e **Shiva** (sprites gerados por código, sem arte externa).
 - Movimento, pulo, soco e chute; voltas de 7 minutos; barras de vida; contador e multiplicador de **combo**.
+- **Golpe especial por avatar** (H no P1, `;` no P2), cada um nascido de um fato pesquisado e com fonte no dossiê.
 - Estrelinhas, shake de câmera e efeitos sonoros sintetizados com WebAudio ("OM/TCHA TCHIM" versionando).
 - Nocaute ou decisão por vida/acertos; `R` recomeça.
+
+## Pesquisa dos avatares
+
+Os nomes vêm do vault (`03-personagens.md`, somente leitura). Cada avatar tem um dossiê em `characters/` com poder (siddhi), forças, fraquezas, luz/símbolos, cores, falas citadas, histórias que viram animação e fontes externas. Divergências entre tradições estão marcadas — nada de "mito único" fictício.
+
+| Avatar | Especial | Base do golpe |
+|---|---|---|
+| Moisés | Fenda do Mar | Êx 14:16 / Q 26:63 |
+| Krishna | Kala-Sudarshana | Sudarshana Chakra + Bg. 11.32 |
+| Shiva | Kāmadahana | Terceiro olho, Śiva Purāṇa / Kumārasambhava |
+
 - Lógica de combate isolada em `src/combat.js`, com testes em `test/combat.test.js`.
 
 ### Controles

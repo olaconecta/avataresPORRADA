@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG, createFighter, applyHit, clampHealth, resetCombo, resolveRound, formatClock } from '../src/combat.js';
+import { ROSTER, pickOpponent } from '../src/roster.js';
 
 test('soco tira vida do adversário e contabiliza o acerto', () => {
   const a = createFighter('moises', 'Moisés', '#fff');
@@ -55,4 +56,16 @@ test('relógio mostra 07:00 no início e 00:00 no fim', () => {
   assert.equal(formatClock(0), '07:00');
   assert.equal(formatClock(CONFIG.roundSeconds), '00:00');
   assert.equal(formatClock(CONFIG.roundSeconds + 99), '00:00');
+});
+
+test('roster tem dossiê e especial com fonte para todo avatar', () => {
+  assert.equal(ROSTER.length, 3);
+  for (const def of ROSTER) {
+    assert.ok(def.dossier.startsWith('characters/'), `${def.id} sem dossiê`);
+    assert.ok(def.special?.name, `${def.id} sem golpe especial`);
+    assert.ok(def.special.damage > CONFIG.kickDamage, `${def.id} especial fraco demais`);
+    assert.ok(def.special.basis.length > 20, `${def.id} sem base citada`);
+  }
+  assert.equal(pickOpponent(ROSTER[0], 1).id, 'krishna');
+  assert.equal(pickOpponent(ROSTER[0], 2).id, 'shiva');
 });
