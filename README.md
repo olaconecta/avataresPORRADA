@@ -5,7 +5,9 @@ Protótipo jogável de um fighter 2D com avatares do manvantara. Nasceu das nota
 
 ## MVP que já roda
 
-- Arena heptagonal (nota `02-conceito`) com dois avatares: **Moisés** e **Krishna** (sprites gerados por código, sem arte externa).
+- **Tela de seleção de lutador** (padrão SF3): cada jogador escolhe seu avatar antes da luta; P1 confirma com F, P2 com K.
+- **Modo arcade de 3 fases**: cada vitória leva ao próximo adversário do roster; derrota permite recomendar.
+- Arena heptagonal (nota `02-conceito`) com os avatares do roster: **Moisés**, **Krishna** e **Shiva** (sprites gerados por código, sem arte externa).
 - Movimento, pulo, soco e chute; voltas de 7 minutos; barras de vida; contador e multiplicador de **combo**.
 - Estrelinhas, shake de câmera e efeitos sonoros sintetizados com WebAudio ("OM/TCHA TCHIM" versionando).
 - Nocaute ou decisão por vida/acertos; `R` recomeça.
@@ -18,6 +20,11 @@ Protótipo jogável de um fighter 2D com avatares do manvantara. Nasceu das nota
 | **P1** Moisés | A / D | W | F | G |
 | **P2** Krishna | ← / → | ↑ | K | L |
 
+Na seleção: P1 usa A/D + F, P2 usa ←/→ + K. Na luta, `F` confirma a próxima fase após uma vitória, `ESC` volta ao menu.
+
+## Backend (sem medo)
+
+O jogo salva progresso no `localStorage` e funciona sem servidor. O guia `docs/BACKEND.md` explica, passo a passo pra quem é UX, como trocar só `src/storage.js` por Supabase quando quiser ranking online.
 ## Stack escolhida (e por quê)
 
 **TypeScript? Não neste primeiro passo: JavaScript (ES modules) + Phaser 3 + Vite.**

@@ -1,13 +1,19 @@
 import Phaser from 'phaser';
 import { CONFIG, createFighter, applyHit, resetCombo, resolveRound, formatClock } from './combat.js';
+import { ROSTER, pickOpponent } from './roster.js';
+import { loadProfile, recordMatch } from './storage.js';
 
 const W = 1280;
 const H = 720;
 const GROUND = 630;
-const P1 = { left: 'A', right: 'D', jump: 'W', punch: 'F', kick: 'G' };
-const P2 = { left: 'LEFT', right: 'RIGHT', jump: 'UP', punch: 'K', kick: 'L' };
+const MAX_STAGE = 3;
+const P1 = { left: 'A', right: 'D', jump: 'W', punch: 'F', kick: 'G', special: 'H' };
+const P2 = { left: 'LEFT', right: 'RIGHT', jump: 'UP', punch: 'K', kick: 'L', special: 'SEMICOLON' };
+
+function toHex(color) { return Number(color.replace('#', '0x')); }
 
 function drawAvatar(scene, key, color) {
+  if (scene.textures.exists(key)) return;
   const g = scene.add.graphics();
   g.fillStyle(color, 0.18); g.fillCircle(48, 48, 46);
   g.fillStyle(color, 0.9);  g.fillCircle(48, 48, 34);
@@ -36,14 +42,97 @@ function playBlip(freq, duration = 0.09, type = 'triangle') {
   } catch { /* áudio é enfeite, nunca quebra o jogo */ }
 }
 
+// Padrão SF3: escolha de lutador antes da luta, cada um com seus poderes.
+class Select extends Phaser.Scene {
+  constructor() { super('Select'); }
+
+  create() {
+    const bg = this.add.graphics();
+    bg.fillGradientStyle(0x12042a, 0x12042a, 0x05020c, 0x05020c, 1);
+    bg.fillRect(0, 0, W, H);
+    this.add.text(W / 2, 46, 'ESCOLHA SEU AVATAR', { fontFamily: 'Georgia, serif', fontSize: '40px', color: '#ffd166', fontStyle: 'bold' }).setOrigin(0.5);
+    this.add.text(W / 2, 96, 'P1  A/D mover · F confirmar        P2  ←/→ mover · K confirmar', { fontSize: '17px', color: '#b9a8d6' }).setOrigin(0.5);
+
+    const profile = loadProfile();
+    this.add.text(W / 2, H - 42, `VITÓRIAS ${profile.wins}   ·   DERROTAS ${profile.losses}   ·   MELHOR FASE ${profile.bestStage}`, { fontSize: '16px', color: '#8d7ba8' }).setOrigin(0.5);
+
+    this.cursor = [0, 1];
+    this.confirmed = [false, false];
+    this.cards = [];
+
+    ROSTER.forEach((def, i) => {
+      drawAvatar(this, def.id, toHex(def.color));
+      const x = W / 2 + (i - 1) * 330;
+      const y = 380;
+      const box = this.add.graphics();
+      box.fillStyle(0x1b0d33, 0.9); box.fillRect(x - 140, y - 170, 280, 340);
+      box.lineStyle(2, 0x6a4a9c, 1); box.strokeRect(x - 140, y - 170, 280, 340);
+      this.add.image(x, y - 40, def.id).setScale(1.7);
+      this.add.text(x, y + 62, def.name, { fontFamily: 'Georgia, serif', fontSize: '24px', color: def.color, fontStyle: 'bold' }).setOrigin(0.5);
+      this.add.text(x, y + 98, def.tag, { fontSize: '14px', color: '#9d8bb8' }).setOrigin(0.5);
+      this.add.text(x, y + 128, def.special ? `ESPECIAL: ${def.special.name}` : 'ESPECIAL: em pesquisa', { fontSize: '13px', color: '#cab8e6' }).setOrigin(0.5);
+      this.cards.push({ x, y, box });
+    });
+
+    this.marks = this.add.graphics();
+    this.msg = this.add.text(W / 2, H - 90, 'Dois jogadores precisam confirmar.', { fontSize: '18px', color: '#ffd166' }).setOrigin(0.5);
+    this.keys = this.input.keyboard.addKeys('A,D,F,LEFT,RIGHT,K');
+    this.lastMoveAt = [0, 0];
+  }
+
+  update() {
+    const now = this.time.now;
+    const players = [
+      { i: 0, left: this.keys.A, right: this.keys.D, confirm: this.keys.F },
+      { i: 1, left: this.keys.LEFT, right: this.keys.RIGHT, confirm: this.keys.K },
+    ];
+    for (const p of players) {
+      if (this.confirmed[p.i]) continue;
+      let dir = 0;
+      if (Phaser.Input.Keyboard.JustDown(p.left)) dir = -1;
+      if (Phaser.Input.Keyboard.JustDown(p.right)) dir = 1;
+      if (dir && now - this.lastMoveAt[p.i] > 90) {
+        this.cursor[p.i] = (this.cursor[p.i] + dir + ROSTER.length) % ROSTER.length;
+        this.lastMoveAt[p.i] = now;
+        playBlip(480, 0.05, 'sine');
+      }
+      if (Phaser.Input.Keyboard.JustDown(p.confirm)) {
+        this.confirmed[p.i] = true;
+        playBlip(700, 0.12, 'triangle');
+      }
+    }
+
+    this.marks.clear();
+    this.cards.forEach((c, i) => {
+      const color = this.confirmed[0] && this.cursor[0] === i ? 0xffd166 : null;
+      const color2 = this.confirmed[1] && this.cursor[1] === i ? 0x53e0ff : null;
+      if (color) { this.marks.lineStyle(6, color, 1); this.marks.strokeRect(c.x - 145, c.y - 175, 290, 350); }
+      if (color2) { this.marks.lineStyle(6, color2, 1); this.marks.strokeRect(c.x - 152, c.y - 182, 304, 364); }
+      if (!this.confirmed[0] && this.cursor[0] === i) { this.marks.lineStyle(5, 0xffe08a, 0.9); this.marks.strokeRect(c.x - 145, c.y - 175, 290, 350); }
+      if (!this.confirmed[1] && this.cursor[1] === i) { this.marks.lineStyle(5, 0x53e0ff, 0.9); this.marks.strokeRect(c.x - 152, c.y - 182, 304, 364); }
+    });
+
+    if (this.confirmed[0] && this.confirmed[1]) {
+      this.scene.start('Arena', {
+        p1: ROSTER[this.cursor[0]],
+        p2: ROSTER[this.cursor[1]],
+        stage: 1,
+      });
+    }
+  }
+}
+
 class Arena extends Phaser.Scene {
   constructor() { super('Arena'); }
 
-  create() {
+  create(data) {
+    this.def1 = data?.p1 || ROSTER[0];
+    this.def2 = data?.p2 || pickOpponent(this.def1, 1);
+    this.stage = data?.stage || 1;
     this.startedAt = this.time.now;
     this.over = false;
+    this.recorded = false;
 
-    // Heptágono cósmico (nota 02-conceito): uma arena, sete lados.
     const bg = this.add.graphics();
     bg.fillGradientStyle(0x12042a, 0x12042a, 0x05020c, 0x05020c, 1);
     bg.fillRect(0, 0, W, H);
@@ -57,34 +146,40 @@ class Arena extends Phaser.Scene {
     bg.fillStyle(0xb06bff, 0.07); bg.fillPoints(pts, true);
     bg.lineStyle(4, 0xffd166, 0.5); bg.lineBetween(150, GROUND + 18, 1130, GROUND + 18);
 
-    drawAvatar(this, 'moises', 0xffe08a);
-    drawAvatar(this, 'krishna', 0x53e0ff);
+    drawAvatar(this, this.def1.id, toHex(this.def1.color));
+    drawAvatar(this, this.def2.id, toHex(this.def2.color));
     drawAvatar(this, 'spark', 0xffffff);
 
     const ground = this.add.zone(W / 2, GROUND + 30, W - 120, 60);
     this.physics.add.existing(ground, true);
 
-    const mk = (key, label, color, x, controls) => {
-      const sprite = this.physics.add.sprite(x, GROUND - 60, key);
+    const mk = (def, x, controls) => {
+      const sprite = this.physics.add.sprite(x, GROUND - 60, def.id);
       sprite.setCircle(34, 14, 14).setCollideWorldBounds(true).setBounce(0);
       this.physics.add.collider(sprite, ground);
-      return { ...createFighter(key, label, color), sprite, controls, facing: x < W / 2 ? 1 : -1, nextAttack: 0, lastHitAt: 0 };
+      return {
+        ...createFighter(def.id, def.name, def.color),
+        sprite, controls, facing: x < W / 2 ? 1 : -1,
+        nextAttack: 0, nextSpecial: 0, lastHitAt: 0, def,
+      };
     };
-    this.p1 = mk('moises', 'MOISÉS', '#ffe08a', 420, P1);
-    this.p2 = mk('krishna', 'KRISHNA', '#53e0ff', 860, P2);
+    this.p1 = mk(this.def1, 420, P1);
+    this.p2 = mk(this.def2, 860, P2);
 
-    this.keys = this.input.keyboard.addKeys('A,D,W,F,G,LEFT,RIGHT,UP,K,L,R');
+    this.keys = this.input.keyboard.addKeys('A,D,W,F,G,H,LEFT,RIGHT,UP,K,L,SEMICOLON,R,ESC');
     this.hud = this.add.graphics();
-    this.title = this.add.text(W / 2, 26, 'AVATARES   ⚡   PORRADA', { fontFamily: 'Georgia, serif', fontSize: '30px', color: '#ffd166', fontStyle: 'bold' }).setOrigin(0.5);
-    this.clock = this.add.text(W / 2, 76, '07:00', { fontFamily: 'monospace', fontSize: '34px', color: '#ffffff' }).setOrigin(0.5);
-    this.hint = this.add.text(W / 2, H - 28, 'P1  A/D mover · W pular · F soco · G chute     |     P2  ←/→ mover · ↑ pular · K soco · L chute     |     R recomeçar', { fontSize: '15px', color: '#b9a8d6' }).setOrigin(0.5);
-    this.banner = this.add.text(W / 2, H / 2, '', { fontFamily: 'Georgia, serif', fontSize: '54px', color: '#ffe08a', fontStyle: 'bold', align: 'center' }).setOrigin(0.5).setDepth(10).setVisible(false);
-    this.combo1 = this.add.text(40, 120, '', { fontSize: '26px', color: '#ffe08a', fontStyle: 'bold' });
-    this.combo2 = this.add.text(W - 240, 120, '', { fontSize: '26px', color: '#53e0ff', fontStyle: 'bold' });
-    this.name1 = this.add.text(40, 70, this.p1.name, { fontSize: '20px', color: '#ffe08a', fontStyle: 'bold' });
-    this.name2 = this.add.text(W - 40, 70, this.p2.name, { fontSize: '20px', color: '#53e0ff', fontStyle: 'bold' }).setOrigin(1, 0);
-    this.hpText1 = this.add.text(40, 122, '', { fontSize: '13px', color: '#ffffff' });
-    this.hpText2 = this.add.text(W - 40, 122, '', { fontSize: '13px', color: '#ffffff' }).setOrigin(1, 0);
+    this.add.text(W / 2, 26, 'AVATARES   ⚡   PORRADA', { fontFamily: 'Georgia, serif', fontSize: '30px', color: '#ffd166', fontStyle: 'bold' }).setOrigin(0.5);
+    this.stageText = this.add.text(W / 2, 62, `FASE ${this.stage} / ${MAX_STAGE}`, { fontSize: '17px', color: '#c9a7ff' }).setOrigin(0.5);
+    this.clock = this.add.text(W / 2, 92, '07:00', { fontFamily: 'monospace', fontSize: '30px', color: '#ffffff' }).setOrigin(0.5);
+    this.add.text(W / 2, H - 28, 'P1 A/D W F G H(esp)  |  P2 ←/→ ↑ K L ;(esp)  |  R recomeçar · ESC menu', { fontSize: '14px', color: '#b9a8d6' }).setOrigin(0.5);
+    this.banner = this.add.text(W / 2, H / 2, '', { fontFamily: 'Georgia, serif', fontSize: '46px', color: '#ffe08a', fontStyle: 'bold', align: 'center' }).setOrigin(0.5).setDepth(10).setVisible(false);
+    this.moveText = this.add.text(W / 2, H / 2 + 150, '', { fontSize: '26px', color: '#ffffff', fontStyle: 'bold' }).setOrigin(0.5).setDepth(10);
+    this.combo1 = this.add.text(40, 120, '', { fontSize: '26px', color: this.def1.color, fontStyle: 'bold' });
+    this.combo2 = this.add.text(W - 240, 120, '', { fontSize: '26px', color: this.def2.color, fontStyle: 'bold' });
+    this.name1 = this.add.text(40, 150, this.p1.name, { fontSize: '20px', color: this.def1.color, fontStyle: 'bold' });
+    this.name2 = this.add.text(W - 40, 150, this.p2.name, { fontSize: '20px', color: this.def2.color, fontStyle: 'bold' }).setOrigin(1, 0);
+    this.hpText1 = this.add.text(40, 176, '', { fontSize: '13px', color: '#ffffff' });
+    this.hpText2 = this.add.text(W - 40, 176, '', { fontSize: '13px', color: '#ffffff' }).setOrigin(1, 0);
 
     this.events.on('shutdown', () => { if (playBlip.ctx) playBlip.ctx.close(); });
   }
@@ -95,14 +190,12 @@ class Arena extends Phaser.Scene {
 
     const dx = defender.sprite.x - attacker.sprite.x;
     const dy = Math.abs(defender.sprite.y - attacker.sprite.y);
-    const inFront = Math.sign(dx) === attacker.facing;
-    if (!inFront || Math.abs(dx) > 130 || dy > 110) { playBlip(180, 0.05, 'sine'); return; }
+    if (Math.sign(dx) !== attacker.facing || Math.abs(dx) > 130 || dy > 110) { playBlip(180, 0.05, 'sine'); return; }
 
     const r = applyHit(attacker, defender, damage);
     Object.assign(attacker, r.attacker);
     Object.assign(defender, r.defender);
     attacker.lastHitAt = (this.time.now - this.startedAt) / 1000;
-
     defender.sprite.setTint(0xff5c7a);
     this.time.delayedCall(110, () => defender.sprite.clearTint());
     defender.sprite.setVelocityX(attacker.facing * 230);
@@ -110,7 +203,31 @@ class Arena extends Phaser.Scene {
     this.spark(defender.sprite.x, defender.sprite.y - 10, r.multiplier);
     playBlip(label === 'chute' ? 240 : 420, 0.12, 'square');
     if (label === 'chute') playBlip(900, 0.05, 'triangle');
+    this.checkVerdict();
+  }
 
+  special(attacker, defender) {
+    const def = attacker.def.special;
+    if (!def || this.over || this.time.now < attacker.nextSpecial) return;
+    attacker.nextSpecial = this.time.now + 2600;
+    const dx = Math.abs(defender.sprite.x - attacker.sprite.x);
+    const dy = Math.abs(defender.sprite.y - attacker.sprite.y);
+    if (dx > 520 || dy > 180) { playBlip(180, 0.05, 'sine'); return; }
+    const r = applyHit(attacker, defender, def.damage);
+    Object.assign(attacker, r.attacker);
+    Object.assign(defender, r.defender);
+    attacker.lastHitAt = (this.time.now - this.startedAt) / 1000;
+    this.moveText.setText(def.name).setColor(attacker.def.color);
+    this.tweens.add({ targets: this.moveText, alpha: 0, duration: 900, delay: 500, onComplete: () => { this.moveText.setText(''); this.moveText.alpha = 1; } });
+    defender.sprite.setTint(0xffffff);
+    this.time.delayedCall(140, () => defender.sprite.clearTint());
+    this.spark(defender.sprite.x, defender.sprite.y - 10, 4);
+    this.cameras.main.shake(180, 0.008);
+    playBlip(120, 0.3, 'sawtooth');
+    this.checkVerdict();
+  }
+
+  checkVerdict() {
     const verdict = resolveRound(this.p1, this.p2, (this.time.now - this.startedAt) / 1000);
     if (verdict.winner || verdict.reason === 'empate') this.finish(verdict);
   }
@@ -133,8 +250,23 @@ class Arena extends Phaser.Scene {
   finish(verdict) {
     if (this.over) return;
     this.over = true;
+    const p1Won = verdict.winner === this.p1.id;
     const name = verdict.winner === this.p1.id ? this.p1.name : verdict.winner === this.p2.id ? this.p2.name : 'NINGUÉM';
-    this.banner.setText(`${verdict.winner ? name + ' VENCE!' : 'EMPATE!'}\n${verdict.reason.toUpperCase()}\n\nR PRA RECOMEÇAR`).setVisible(true);
+    let text;
+    if (!this.recorded) {
+      recordMatch({ won: p1Won, stage: this.stage, character: this.def1.id });
+      this.recorded = true;
+    }
+    if (verdict.winner === null) {
+      text = `EMPATE!\n${verdict.reason.toUpperCase()}\n\nR PRA RECOMEÇAR · ESC MENU`;
+    } else if (p1Won && this.stage < MAX_STAGE) {
+      text = `${name} VENCE A FASE ${this.stage}!\n\nF PRÓXIMA LUTA · R RECOMEÇAR · ESC MENU`;
+    } else if (p1Won) {
+      text = `CAMPEÃO DO HEPTÁGONO! ${name}\n\nR PRA RECOMEÇAR · ESC MENU`;
+    } else {
+      text = `${name} VENCEU.\nDERROTA NA FASE ${this.stage}\n\nR RECOMEÇAR · ESC MENU`;
+    }
+    this.banner.setText(text).setVisible(true);
     playBlip(660, 0.35, 'sawtooth');
   }
 
@@ -153,7 +285,14 @@ class Arena extends Phaser.Scene {
   }
 
   update() {
-    if (Phaser.Input.Keyboard.JustDown(this.keys.R)) { this.scene.restart(); return; }
+    if (Phaser.Input.Keyboard.JustDown(this.keys.ESC)) { this.scene.start('Select'); return; }
+    if (Phaser.Input.Keyboard.JustDown(this.keys.R)) { this.scene.restart({ p1: this.def1, p2: this.def2, stage: this.stage }); return; }
+    if (this.over && this.p1.health > 0 && Phaser.Input.Keyboard.JustDown(this.keys.F)) {
+      if (this.stage < MAX_STAGE) {
+        this.scene.start('Arena', { p1: this.def1, p2: pickOpponent(this.def1, this.stage + 1), stage: this.stage + 1 });
+      }
+      return;
+    }
 
     const elapsed = (this.time.now - this.startedAt) / 1000;
     this.clock.setText(formatClock(elapsed));
@@ -165,30 +304,29 @@ class Arena extends Phaser.Scene {
       if (Phaser.Input.Keyboard.JustDown(this.keys.G)) this.hit(this.p1, this.p2, CONFIG.kickDamage, 'chute');
       if (Phaser.Input.Keyboard.JustDown(this.keys.K)) this.hit(this.p2, this.p1, CONFIG.punchDamage, 'soco');
       if (Phaser.Input.Keyboard.JustDown(this.keys.L)) this.hit(this.p2, this.p1, CONFIG.kickDamage, 'chute');
+      if (Phaser.Input.Keyboard.JustDown(this.keys.H)) this.special(this.p1, this.p2);
+      if (Phaser.Input.Keyboard.JustDown(this.keys.SEMICOLON)) this.special(this.p2, this.p1);
 
       if (elapsed - this.p1.lastHitAt > 1.2 && this.p1.combo) Object.assign(this.p1, resetCombo(this.p1));
       if (elapsed - this.p2.lastHitAt > 1.2 && this.p2.combo) Object.assign(this.p2, resetCombo(this.p2));
-
-      const verdict = resolveRound(this.p1, this.p2, elapsed);
-      if (verdict.winner || verdict.reason === 'empate') this.finish(verdict);
+      this.checkVerdict();
     }
 
     this.hud.clear();
-    this.drawBar(40, 100, 420, this.p1, '#ffe08a', true);
-    this.drawBar(W - 460, 100, 420, this.p2, '#53e0ff', false);
+    this.drawBar(40, 100, 420, this.p1, this.def1.color);
+    this.drawBar(W - 460, 100, 420, this.p2, this.def2.color);
     this.combo1.setText(this.p1.combo > 1 ? `${this.p1.combo}x COMBO!` : '');
     this.combo2.setText(this.p2.combo > 1 ? `${this.p2.combo}x COMBO!` : '');
     this.hpText1.setText(`${Math.ceil(this.p1.health)} / ${CONFIG.maxHealth}  ·  ${this.p1.hits} acertos`);
     this.hpText2.setText(`${Math.ceil(this.p2.health)} / ${CONFIG.maxHealth}  ·  ${this.p2.hits} acertos`);
   }
 
-  drawBar(x, y, width, fighter, color, leftSide) {
+  drawBar(x, y, width, fighter, color) {
     const ratio = Math.max(0, fighter.health / CONFIG.maxHealth);
     this.hud.fillStyle(0x000000, 0.65); this.hud.fillRect(x - 3, y - 3, width + 6, 26);
     this.hud.fillStyle(0x40204a, 1); this.hud.fillRect(x, y, width, 20);
-    const fill = leftSide ? width * ratio : width * ratio;
-    this.hud.fillStyle(Number(color.replace('#', '0x')), 1);
-    this.hud.fillRect(leftSide ? x : x + width - fill, y, fill, 20);
+    this.hud.fillStyle(toHex(color), 1);
+    this.hud.fillRect(x + width * (1 - ratio), y, width * ratio, 20);
     this.hud.lineStyle(2, 0xffffff, 0.7); this.hud.strokeRect(x, y, width, 20);
   }
 }
@@ -199,5 +337,5 @@ window.__game = new Phaser.Game({
   parent: document.body,
   backgroundColor: '#07030f',
   physics: { default: 'arcade', arcade: { gravity: { y: 1500 }, debug: false } },
-  scene: [Arena],
+  scene: [Select, Arena],
 });
