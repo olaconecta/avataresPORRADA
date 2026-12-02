@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG, createFighter, applyHit, clampHealth, resetCombo, resolveRound, formatClock } from '../src/combat.js';
 import { ROSTER, pickOpponent } from '../src/roster.js';
+import { chooseAIAction } from '../src/ai.js';
 
 test('soco tira vida do adversário e contabiliza o acerto', () => {
   const a = createFighter('moises', 'Moisés', '#fff');
@@ -68,4 +69,31 @@ test('roster tem dossiê e especial com fonte para todo avatar', () => {
   }
   assert.equal(pickOpponent(ROSTER[0], 1).id, 'krishna');
   assert.equal(pickOpponent(ROSTER[0], 2).id, 'shiva');
+});
+
+test('IA se aproxima quando está longe do alvo', () => {
+  const action = chooseAIAction({
+    self: { x: 200, y: 500, facing: 1, nextAttack: 0, nextSpecial: 0 },
+    target: { x: 500, y: 500, health: 100 },
+    now: 1000,
+    random: () => 0.9,
+  });
+  assert.deepEqual(action, { move: 1, attack: null });
+});
+
+test('IA ataca quando está no alcance e respeita recarga', () => {
+  const action = chooseAIAction({
+    self: { x: 500, y: 500, facing: 1, nextAttack: 0, nextSpecial: 0 },
+    target: { x: 560, y: 500, health: 100 },
+    now: 1000,
+    random: () => 0.2,
+  });
+  assert.equal(action.move, 0);
+  assert.ok(['punch', 'kick', 'special'].includes(action.attack));
+  assert.deepEqual(chooseAIAction({
+    self: { x: 500, y: 500, facing: 1, nextAttack: 1200, nextSpecial: 0 },
+    target: { x: 560, y: 500, health: 100 },
+    now: 1000,
+    random: () => 0.2,
+  }), { move: 0, attack: null });
 });

@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { CONFIG, createFighter, applyHit, resetCombo, resolveRound, formatClock } from './combat.js';
 import { ROSTER, pickOpponent } from './roster.js';
 import { loadProfile, recordMatch } from './storage.js';
+import { chooseAIAction } from './ai.js';
 
 const W = 1280;
 const H = 720;
@@ -51,13 +52,14 @@ class Select extends Phaser.Scene {
     bg.fillGradientStyle(0x12042a, 0x12042a, 0x05020c, 0x05020c, 1);
     bg.fillRect(0, 0, W, H);
     this.add.text(W / 2, 46, 'ESCOLHA SEU AVATAR', { fontFamily: 'Georgia, serif', fontSize: '40px', color: '#ffd166', fontStyle: 'bold' }).setOrigin(0.5);
-    this.add.text(W / 2, 96, 'P1  A/D mover · F confirmar        P2  ←/→ mover · K confirmar', { fontSize: '17px', color: '#b9a8d6' }).setOrigin(0.5);
+    this.add.text(W / 2, 96, 'P1 A/D · F confirmar   ·   P alterna 2 jogadores   ·   P2 ←/→ · K', { fontSize: '17px', color: '#b9a8d6' }).setOrigin(0.5);
 
     const profile = loadProfile();
     this.add.text(W / 2, H - 42, `VITÓRIAS ${profile.wins}   ·   DERROTAS ${profile.losses}   ·   MELHOR FASE ${profile.bestStage}`, { fontSize: '16px', color: '#8d7ba8' }).setOrigin(0.5);
 
     this.cursor = [0, 1];
     this.confirmed = [false, false];
+    this.twoPlayer = false;
     this.cards = [];
 
     ROSTER.forEach((def, i) => {
@@ -75,18 +77,25 @@ class Select extends Phaser.Scene {
     });
 
     this.marks = this.add.graphics();
-    this.msg = this.add.text(W / 2, H - 90, 'Dois jogadores precisam confirmar.', { fontSize: '18px', color: '#ffd166' }).setOrigin(0.5);
-    this.keys = this.input.keyboard.addKeys('A,D,F,LEFT,RIGHT,K');
+    this.msg = this.add.text(W / 2, H - 90, 'MODO ARCADE · escolha com A/D e aperte F', { fontSize: '18px', color: '#ffd166' }).setOrigin(0.5);
+    this.keys = this.input.keyboard.addKeys('A,D,F,LEFT,RIGHT,K,P');
     this.lastMoveAt = [0, 0];
   }
 
   update() {
     const now = this.time.now;
+    if (Phaser.Input.Keyboard.JustDown(this.keys.P)) {
+      this.twoPlayer = !this.twoPlayer;
+      this.confirmed = [false, false];
+      this.msg.setText(this.twoPlayer ? 'VERSUS LOCAL · os dois jogadores precisam confirmar' : 'MODO ARCADE · você contra os avatares');
+      playBlip(this.twoPlayer ? 760 : 520, 0.1, 'sine');
+    }
     const players = [
       { i: 0, left: this.keys.A, right: this.keys.D, confirm: this.keys.F },
       { i: 1, left: this.keys.LEFT, right: this.keys.RIGHT, confirm: this.keys.K },
     ];
     for (const p of players) {
+      if (p.i === 1 && !this.twoPlayer) continue;
       if (this.confirmed[p.i]) continue;
       let dir = 0;
       if (Phaser.Input.Keyboard.JustDown(p.left)) dir = -1;
@@ -107,16 +116,17 @@ class Select extends Phaser.Scene {
       const color = this.confirmed[0] && this.cursor[0] === i ? 0xffd166 : null;
       const color2 = this.confirmed[1] && this.cursor[1] === i ? 0x53e0ff : null;
       if (color) { this.marks.lineStyle(6, color, 1); this.marks.strokeRect(c.x - 145, c.y - 175, 290, 350); }
-      if (color2) { this.marks.lineStyle(6, color2, 1); this.marks.strokeRect(c.x - 152, c.y - 182, 304, 364); }
+      if (this.twoPlayer && color2) { this.marks.lineStyle(6, color2, 1); this.marks.strokeRect(c.x - 152, c.y - 182, 304, 364); }
       if (!this.confirmed[0] && this.cursor[0] === i) { this.marks.lineStyle(5, 0xffe08a, 0.9); this.marks.strokeRect(c.x - 145, c.y - 175, 290, 350); }
-      if (!this.confirmed[1] && this.cursor[1] === i) { this.marks.lineStyle(5, 0x53e0ff, 0.9); this.marks.strokeRect(c.x - 152, c.y - 182, 304, 364); }
+      if (this.twoPlayer && !this.confirmed[1] && this.cursor[1] === i) { this.marks.lineStyle(5, 0x53e0ff, 0.9); this.marks.strokeRect(c.x - 152, c.y - 182, 304, 364); }
     });
 
-    if (this.confirmed[0] && this.confirmed[1]) {
+    if (this.confirmed[0] && (!this.twoPlayer || this.confirmed[1])) {
       this.scene.start('Arena', {
         p1: ROSTER[this.cursor[0]],
-        p2: ROSTER[this.cursor[1]],
+        p2: this.twoPlayer ? ROSTER[this.cursor[1]] : pickOpponent(ROSTER[this.cursor[0]], 1),
         stage: 1,
+        cpu: !this.twoPlayer,
       });
     }
   }
@@ -129,6 +139,7 @@ class Arena extends Phaser.Scene {
     this.def1 = data?.p1 || ROSTER[0];
     this.def2 = data?.p2 || pickOpponent(this.def1, 1);
     this.stage = data?.stage || 1;
+    this.cpu = data?.cpu ?? true;
     this.startedAt = this.time.now;
     this.over = false;
     this.recorded = false;
@@ -165,13 +176,14 @@ class Arena extends Phaser.Scene {
     };
     this.p1 = mk(this.def1, 420, P1);
     this.p2 = mk(this.def2, 860, P2);
+    this.p2.isCPU = this.cpu;
 
     this.keys = this.input.keyboard.addKeys('A,D,W,F,G,H,LEFT,RIGHT,UP,K,L,SEMICOLON,R,ESC');
     this.hud = this.add.graphics();
     this.add.text(W / 2, 26, 'AVATARES   ⚡   PORRADA', { fontFamily: 'Georgia, serif', fontSize: '30px', color: '#ffd166', fontStyle: 'bold' }).setOrigin(0.5);
     this.stageText = this.add.text(W / 2, 62, `FASE ${this.stage} / ${MAX_STAGE}`, { fontSize: '17px', color: '#c9a7ff' }).setOrigin(0.5);
     this.clock = this.add.text(W / 2, 92, '07:00', { fontFamily: 'monospace', fontSize: '30px', color: '#ffffff' }).setOrigin(0.5);
-    this.add.text(W / 2, H - 28, 'P1 A/D W F G H(esp)  |  P2 ←/→ ↑ K L ;(esp)  |  R recomeçar · ESC menu', { fontSize: '14px', color: '#b9a8d6' }).setOrigin(0.5);
+    this.add.text(W / 2, H - 28, this.cpu ? 'A/D W F G H(esp)  |  IA adversária  |  R recomeçar · ESC menu' : 'P1 A/D W F G H(esp)  |  P2 ←/→ ↑ K L ;(esp)  |  R recomeçar · ESC menu', { fontSize: '14px', color: '#b9a8d6' }).setOrigin(0.5);
     this.banner = this.add.text(W / 2, H / 2, '', { fontFamily: 'Georgia, serif', fontSize: '46px', color: '#ffe08a', fontStyle: 'bold', align: 'center' }).setOrigin(0.5).setDepth(10).setVisible(false);
     this.moveText = this.add.text(W / 2, H / 2 + 150, '', { fontSize: '26px', color: '#ffffff', fontStyle: 'bold' }).setOrigin(0.5).setDepth(10);
     this.combo1 = this.add.text(40, 120, '', { fontSize: '26px', color: this.def1.color, fontStyle: 'bold' });
@@ -284,12 +296,27 @@ class Arena extends Phaser.Scene {
     }
   }
 
+  moveAI() {
+    if (!this.p2.isCPU || this.over) return;
+    const action = chooseAIAction({
+      self: { x: this.p2.sprite.x, y: this.p2.sprite.y, nextAttack: this.p2.nextAttack, nextSpecial: this.p2.nextSpecial },
+      target: { x: this.p1.sprite.x, y: this.p1.sprite.y, health: this.p1.health },
+      now: this.time.now,
+    });
+    this.p2.facing = Math.sign(this.p1.sprite.x - this.p2.sprite.x) || this.p2.facing;
+    this.p2.sprite.setFlipX(this.p2.facing === -1);
+    this.p2.sprite.setVelocityX(action.move * 230);
+    if (action.attack === 'punch') this.hit(this.p2, this.p1, CONFIG.punchDamage, 'soco');
+    if (action.attack === 'kick') this.hit(this.p2, this.p1, CONFIG.kickDamage, 'chute');
+    if (action.attack === 'special') this.special(this.p2, this.p1);
+  }
+
   update() {
     if (Phaser.Input.Keyboard.JustDown(this.keys.ESC)) { this.scene.start('Select'); return; }
-    if (Phaser.Input.Keyboard.JustDown(this.keys.R)) { this.scene.restart({ p1: this.def1, p2: this.def2, stage: this.stage }); return; }
+    if (Phaser.Input.Keyboard.JustDown(this.keys.R)) { this.scene.restart({ p1: this.def1, p2: this.def2, stage: this.stage, cpu: this.cpu }); return; }
     if (this.over && this.p1.health > 0 && Phaser.Input.Keyboard.JustDown(this.keys.F)) {
       if (this.stage < MAX_STAGE) {
-        this.scene.start('Arena', { p1: this.def1, p2: pickOpponent(this.def1, this.stage + 1), stage: this.stage + 1 });
+        this.scene.start('Arena', { p1: this.def1, p2: pickOpponent(this.def1, this.stage + 1), stage: this.stage + 1, cpu: this.cpu });
       }
       return;
     }
@@ -299,13 +326,14 @@ class Arena extends Phaser.Scene {
 
     if (!this.over) {
       this.move(this.p1, this.keys, 280);
-      this.move(this.p2, this.keys, 280);
+      if (this.p2.isCPU) this.moveAI();
+      else this.move(this.p2, this.keys, 280);
       if (Phaser.Input.Keyboard.JustDown(this.keys.F)) this.hit(this.p1, this.p2, CONFIG.punchDamage, 'soco');
       if (Phaser.Input.Keyboard.JustDown(this.keys.G)) this.hit(this.p1, this.p2, CONFIG.kickDamage, 'chute');
-      if (Phaser.Input.Keyboard.JustDown(this.keys.K)) this.hit(this.p2, this.p1, CONFIG.punchDamage, 'soco');
-      if (Phaser.Input.Keyboard.JustDown(this.keys.L)) this.hit(this.p2, this.p1, CONFIG.kickDamage, 'chute');
+      if (!this.p2.isCPU && Phaser.Input.Keyboard.JustDown(this.keys.K)) this.hit(this.p2, this.p1, CONFIG.punchDamage, 'soco');
+      if (!this.p2.isCPU && Phaser.Input.Keyboard.JustDown(this.keys.L)) this.hit(this.p2, this.p1, CONFIG.kickDamage, 'chute');
       if (Phaser.Input.Keyboard.JustDown(this.keys.H)) this.special(this.p1, this.p2);
-      if (Phaser.Input.Keyboard.JustDown(this.keys.SEMICOLON)) this.special(this.p2, this.p1);
+      if (!this.p2.isCPU && Phaser.Input.Keyboard.JustDown(this.keys.SEMICOLON)) this.special(this.p2, this.p1);
 
       if (elapsed - this.p1.lastHitAt > 1.2 && this.p1.combo) Object.assign(this.p1, resetCombo(this.p1));
       if (elapsed - this.p2.lastHitAt > 1.2 && this.p2.combo) Object.assign(this.p2, resetCombo(this.p2));

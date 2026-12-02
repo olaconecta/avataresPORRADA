@@ -5,10 +5,11 @@ Protótipo jogável de um fighter 2D com avatares do manvantara. Nasceu das nota
 
 ## MVP que já roda
 
-- **Tela de seleção de lutador** (padrão SF3): cada jogador escolhe seu avatar antes da luta; P1 confirma com F, P2 com K.
+- **Tela de seleção de lutador** (padrão SF3): o modo arcade já vem pronto para um jogador (P1 confirma com F); `P` alterna para versus local, em que P2 confirma com K.
 - **Modo arcade de 3 fases**: cada vitória leva ao próximo adversário do roster; derrota permite recomendar.
 - Arena heptagonal (nota `02-conceito`) com os avatares do roster: **Moisés**, **Krishna** e **Shiva** (sprites gerados por código, sem arte externa).
 - Movimento, pulo, soco e chute; voltas de 7 minutos; barras de vida; contador e multiplicador de **combo**.
+- **IA de verdade no arcade:** o adversário persegue, mantém distância de golpe, usa chute/especial com recarga e reage ao posicionamento — não é um boneco parado esperando apanhar.
 - **Golpe especial por avatar** (H no P1, `;` no P2), cada um nascido de um fato pesquisado e com fonte no dossiê.
 - Estrelinhas, shake de câmera e efeitos sonoros sintetizados com WebAudio ("OM/TCHA TCHIM" versionando).
 - Nocaute ou decisão por vida/acertos; `R` recomeça.
@@ -23,7 +24,7 @@ Os nomes vêm do vault (`03-personagens.md`, somente leitura). Cada avatar tem u
 | Krishna | Kala-Sudarshana | Sudarshana Chakra + Bg. 11.32 |
 | Shiva | Kāmadahana | Terceiro olho, Śiva Purāṇa / Kumārasambhava |
 
-- Lógica de combate isolada em `src/combat.js`, com testes em `test/combat.test.js`.
+- Lógica de combate isolada em `src/combat.js` e decisão da IA em `src/ai.js`, com testes em `test/combat.test.js`.
 
 ### Controles
 
@@ -32,7 +33,7 @@ Os nomes vêm do vault (`03-personagens.md`, somente leitura). Cada avatar tem u
 | **P1** Moisés | A / D | W | F | G |
 | **P2** Krishna | ← / → | ↑ | K | L |
 
-Na seleção: P1 usa A/D + F, P2 usa ←/→ + K. Na luta, `F` confirma a próxima fase após uma vitória, `ESC` volta ao menu.
+Na seleção: P1 usa A/D + F. Aperte `P` para alternar para versus local; nesse modo P2 usa ←/→ + K. Na luta, `F` confirma a próxima fase após uma vitória, `ESC` volta ao menu.
 
 ## Backend (sem medo)
 
